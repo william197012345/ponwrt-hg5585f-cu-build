@@ -1,0 +1,401 @@
+name: Build PonWrt HG5585F Firmware
+
+# ============================================================================
+# 联通版烽火 HG5585F-CU 云编译：pbs05/ponwrt 源码 + 自选插件
+# 目标：target airoha / subtarget an7581 / device fiberhome_hg5585f-cu
+#
+# 用法：本仓库 Actions → Build PonWrt HG5585F Firmware → Run workflow → 选端口/插件 → 跑
+# 设计沿用旧仓库：
+#  - 本仓库只放「配置 + 工作流」，不 fork 上游源码；每次现拉 PonWrt
+#  - 插件通过 configs/plugins/*.config 片段拼接，scripts/gen-config.sh 负责组装
+#  - defconfig 之后逐个断言「我选的包还在」，被 kconfig 静默裁掉就报错停下
+# ============================================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      wan_port:
+        description: "WAN 口选择（lan1 = 同旧仓库：lan1 作 WAN、lan2-4 作 LAN；pon0 = 光口作 WAN、lan1-4 全归 LAN）"
+        type: choice
+        required: true
+        default: lan1
+        options:
+          - lan1
+          - pon0
+      passwall:
+        description: "PassWall 档位（standard = 仅 Sing-Box 内核 + SmartDNS，不含 Xray/haproxy）"
+        type: choice
+        required: true
+        default: standard
+        options:
+          - none
+          - standard
+          - full
+      openclash:
+        description: "集成 OpenClash（内置 Clash.Meta 核心 + ruby，固件明显变大）"
+        type: boolean
+        default: true
+      istore:
+        description: "集成 iStore 软件中心（会额外拉 linkease/istore 源）"
+        type: boolean
+        default: false
+      adguardhome:
+        description: "集成 AdGuard Home（DNS 去广告；与 OpenClash/PassWall 抢 53 端口）"
+        type: boolean
+        default: false
+      zerotier:
+        description: "集成 ZeroTier 异地组网"
+        type: boolean
+        default: false
+      upnp_wol_ddns:
+        description: "集成 UPnP 端口映射 / 网络唤醒 / DDNS(Cloudflare)"
+        type: boolean
+        default: true
+      diskman:
+        description: "集成 DiskMan 磁盘管理（USB 存储、格式化、SMART）"
+        type: boolean
+        default: true
+      diag_tools:
+        description: "集成 ttyd 网页终端 + iperf3 / tcpdump / htop / nano"
+        type: boolean
+        default: true
+      initramfs:
+        description: "同时产出 recovery 内存版（initramfs，首刷/救砖用）"
+        type: boolean
+        default: true
+      extra_packages:
+        description: "额外包，空格分隔（如 luci-app-mosdns kmod-usb-net-rndis；前缀 ! 表示排除）"
+        type: string
+        default: ""
+      source_ref:
+        description: "PonWrt 源码分支或提交（默认 master 最新）"
+        type: string
+        default: "master"
+      publish_release:
+        description: "发布 Release（关掉则只留 Actions 产物）"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ponwrt-hg5585f
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: hg5585f-cu | wan=${{ inputs.wan_port }} | passwall=${{ inputs.passwall }} | openclash=${{ inputs.openclash }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 4G
+      GOPROXY: https://proxy.golang.org,https://goproxy.cn,direct
+      SRC_DIR: ponwrt
+
+    steps:
+      - name: 检出本仓库（只有配置和工作流）
+        uses: actions/checkout@v4
+
+      - name: 腾出磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          df -h /
+
+      - name: 安装编译依赖
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          NEEDRESTART_MODE: a
+          APT_LISTCHANGES_FRONTEND: none
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND NEEDRESTART_MODE APT_LISTCHANGES_FRONTEND
+          MS_LISTS=$(grep -rl 'packages\.microsoft\.com' /etc/apt/sources.list.d/ 2>/dev/null || true)
+          if [ -n "$MS_LISTS" ]; then sudo rm -f $MS_LISTS; echo "removed: $MS_LISTS"; fi
+
+          APT_OPTS="-o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=90 -o Dpkg::Use-Pty=0"
+
+          echo ">>> apt-get update"
+          for i in 1 2 3; do
+            if sudo -E timeout --kill-after=10s 180 apt-get $APT_OPTS update; then break; fi
+            if [ "$i" = "3" ]; then echo "::error::apt-get update 连续失败或超时"; exit 1; fi
+            echo "apt-get update 第 $i 次失败/超时，重试..."
+            sleep 10
+          done
+
+          echo ">>> 清理可能被中断的 dpkg 状态"
+          sudo -E dpkg --configure -a || true
+
+          PACKAGES=(
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential
+            bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext
+            gcc-multilib g++-multilib git gperf haveged help2man intltool
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev
+            libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch
+            pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time
+            uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+          )
+
+          echo ">>> apt-get install（最多重试 3 次，单次上限 15 分钟）"
+          for i in 1 2 3; do
+            if sudo -E timeout --kill-after=20s 900 apt-get $APT_OPTS install -y "${PACKAGES[@]}"; then break; fi
+            if [ "$i" = "3" ]; then echo "::error::apt-get install 连续失败或超时"; exit 1; fi
+            echo "apt-get install 第 $i 次失败/超时，重试..."
+            sudo -E dpkg --configure -a || true
+            sleep 15
+          done
+
+      - name: 拉取 PonWrt 源码
+        id: src
+        env:
+          REF: ${{ inputs.source_ref }}
+        run: |
+          git clone --depth=1 -b "$REF" https://github.com/pbs05/ponwrt.git "$SRC_DIR"
+          SHA=$(git -C "$SRC_DIR" rev-parse --short HEAD)
+          DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "date=${DATE}" >> "$GITHUB_OUTPUT"
+          echo "tag=hg5585f-cu-${DATE}-${SHA}-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: 恢复 ccache 与 dl 下载缓存
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ponwrt/.ccache
+            ponwrt/dl
+          key: ponwrt-${{ inputs.wan_port }}-${{ hashFiles('configs/**', 'scripts/**', 'packages/**', 'files/**') }}-${{ github.run_id }}
+          restore-keys: |
+            ponwrt-${{ inputs.wan_port }}-${{ hashFiles('configs/**', 'scripts/**', 'packages/**', 'files/**') }}-
+            ponwrt-${{ inputs.wan_port }}-
+            ponwrt-
+
+      - name: 清理 Go 模块缓存（防止半残缓存带毒）
+        run: |
+          rm -rf "$SRC_DIR/dl/go-mod-cache"
+          echo "dl 缓存条目：$(ls "$SRC_DIR/dl" 2>/dev/null | wc -l)"
+
+      - name: 注入默认网络与账号配置（按所选 WAN 口）
+        env:
+          WAN_PORT: ${{ inputs.wan_port }}
+        run: |
+          # 默认：LAN IP 192.168.2.1/24，root 密码 root
+          #   wan_port=lan1 -> br-lan=lan2 lan3 lan4，wan/wan6=lan1
+          #   wan_port=pon0 -> br-lan=lan1 lan2 lan3 lan4，wan/wan6=pon0
+          SRC="files/wan-${WAN_PORT}"
+          [ -d "$SRC" ] || { echo "::error::找不到端口布局目录 $SRC"; exit 1; }
+          mkdir -p "$SRC_DIR/files"
+          cp -a "$SRC/." "$SRC_DIR/files/"
+          chmod +x "$SRC_DIR/files/etc/uci-defaults/99-zz-ponwrt-defaults"
+          grep -q "^WAN_MODE='${WAN_PORT}'$" "$SRC_DIR/files/etc/uci-defaults/99-zz-ponwrt-defaults" \
+            || { echo "::error::默认脚本里的 WAN_MODE 与所选端口 ${WAN_PORT} 不一致"; exit 1; }
+          echo "已注入默认 overlay（wan_port=${WAN_PORT}）："
+          find "$SRC_DIR/files" -type f -printf '%M %s %p\n'
+
+      - name: 注入 Clash Meta 核心包（仅勾选 OpenClash 时）
+        if: inputs.openclash
+        run: |
+          # luci-app-openclash 只带界面，不带 mihomo(Clash.Meta) 核心；
+          # 把官方预编译 aarch64 核心做成独立小包注入源码树，
+          # 装到 /etc/openclash/core/clash_meta，开机即用、无需联网下核心。
+          mkdir -p "$SRC_DIR/package/openclash-core-meta"
+          cp packages/openclash-core-meta/Makefile "$SRC_DIR/package/openclash-core-meta/Makefile"
+          ls -la "$SRC_DIR/package/openclash-core-meta/"
+
+      - name: 注入 iStore 源（仅勾选时）
+        if: inputs.istore
+        working-directory: ponwrt
+        run: |
+          echo >> feeds.conf.default
+          echo 'src-git istore https://github.com/linkease/istore;main' >> feeds.conf.default
+          tail -3 feeds.conf.default
+
+      - name: 更新并安装 feeds
+        working-directory: ponwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          if [ "${{ inputs.istore }}" = "true" ]; then
+            ./scripts/feeds install -d y -p istore luci-app-store luci-lib-taskd luci-lib-xterm taskd
+            ls package/feeds/istore/
+          fi
+
+      - name: 把 iStore 包拷进主树（仅勾选时）
+        if: inputs.istore
+        working-directory: ponwrt
+        run: |
+          mkdir -p package/istore-local
+          cp -a feeds/istore/luci/luci-app-store package/istore-local/
+          cp -a feeds/istore/luci/luci-lib-taskd package/istore-local/
+          cp -a feeds/istore/luci/luci-lib-xterm package/istore-local/
+          cp -a feeds/istore/taskd package/istore-local/ 2>/dev/null || cp -a feeds/istore/luci/taskd package/istore-local/
+          rm -rf package/feeds/istore
+          ls -la package/istore-local/
+
+      - name: 生成 .config（机型 + 基础 + 自选插件）
+        env:
+          INPUT_PASSWALL: ${{ inputs.passwall }}
+          INPUT_OPENCLASH: ${{ inputs.openclash }}
+          INPUT_ISTORE: ${{ inputs.istore }}
+          INPUT_ADGUARDHOME: ${{ inputs.adguardhome }}
+          INPUT_ZEROTIER: ${{ inputs.zerotier }}
+          INPUT_UPNP_WOL_DDNS: ${{ inputs.upnp_wol_ddns }}
+          INPUT_DISKMAN: ${{ inputs.diskman }}
+          INPUT_DIAG_TOOLS: ${{ inputs.diag_tools }}
+          INPUT_INITRAMFS: ${{ inputs.initramfs }}
+          INPUT_EXTRA_PACKAGES: ${{ inputs.extra_packages }}
+        run: |
+          mkdir -p build
+          bash scripts/gen-config.sh build/seed.config
+          cp build/seed.config ponwrt/.config
+          echo "===== 本次 .config 种子 ====="
+          cat build/seed.config
+
+      - name: defconfig 并校验插件没被裁掉
+        working-directory: ponwrt
+        run: |
+          rm -rf tmp
+          make defconfig || echo "::warning::make defconfig 非零退出，下一关会逐项核对，缺包直接失败"
+          bash ../scripts/verify-config.sh ../build/seed.config .config
+
+      - name: 预下载源码包
+        working-directory: ponwrt
+        run: |
+          make download -j"$(nproc)" || make download -j"$(nproc)" || make download -j1 V=s
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: 编译固件
+        working-directory: ponwrt
+        run: |
+          CCACHE_DIR="$PWD/.ccache" ccache -z || true
+          make -j"$(nproc)" || make -j1 V=s
+          CCACHE_DIR="$PWD/.ccache" ccache -s || true
+
+      - name: 保存 ccache 与 dl 下载缓存（失败也保存）
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ponwrt/.ccache
+            ponwrt/dl
+          key: ponwrt-${{ inputs.wan_port }}-${{ hashFiles('configs/**', 'scripts/**', 'packages/**', 'files/**') }}-${{ github.run_id }}
+
+      - name: 收集产物并核对 manifest
+        env:
+          WAN_PORT: ${{ inputs.wan_port }}
+        run: |
+          OUTDIR="ponwrt/bin/targets/airoha/an7581"
+          [ -d "$OUTDIR" ] || { echo "::error::产物目录 $OUTDIR 不存在"; exit 1; }
+          mkdir -p release
+          find "$OUTDIR" -maxdepth 1 -type f \
+            \( -name '*.bin' -o -name '*.itb' -o -name '*.tar' -o -iname 'sha256sums*' \
+               -o -name '*.manifest' -o -name 'profiles.json' -o -name 'config.buildinfo' \) \
+            -exec cp -v {} release/ \;
+          ls -lh release/
+
+          # 必须产出 HG5585F-CU 的 sysupgrade 镜像
+          if ls release/*fiberhome_hg5585f-cu*sysupgrade* >/dev/null 2>&1; then
+            echo "OK      已产出 hg5585f-cu sysupgrade 镜像"
+          else
+            echo "::error::release/ 里没有 fiberhome_hg5585f-cu 的 sysupgrade 镜像"; exit 1
+          fi
+
+          # 关键插件是否真的进了固件
+          MF=$(ls "$OUTDIR"/*.manifest | head -1)
+          [ -n "$MF" ] || { echo "::error::找不到 manifest"; exit 1; }
+          fail=0
+          while read -r p; do
+            [ -n "$p" ] || continue
+            if grep -qE "^${p} " "$MF"; then
+              echo "OK      ${p}"
+            else
+              case "$p" in
+                luci-app-passwall|luci-app-openclash|openclash-core-meta|luci-app-store|luci-app-adguardhome|adguardhome|zerotier)
+                  echo "::error::${p} 不在固件 manifest 里"; fail=1 ;;
+                *)
+                  echo "::warning::${p} 不在 manifest 里（可能被依赖合并或改名，不影响启动）" ;;
+              esac
+            fi
+          done < build/expected-packages.txt
+
+          # PassWall 只保留 Sing-Box 内核
+          for p in sing-box; do
+            if grep -qE "^${p} " "$MF"; then
+              echo "OK      ${p}"
+            else
+              echo "::error::${p} 不在固件 manifest 里（PassWall 只保留 Sing-Box 内核）"; fail=1
+            fi
+          done
+          for p in xray-core xray-plugin; do
+            if grep -qE "^${p} " "$MF"; then
+              echo "::error::${p} 不应打包进固件（PassWall 只保留 Sing-Box 内核）"; fail=1
+            else
+              echo "OK      ${p} 未打包"
+            fi
+          done
+
+          # 默认网络/密码 overlay 是否与所选端口布局一致
+          DEF="ponwrt/files/etc/uci-defaults/99-zz-ponwrt-defaults"
+          if [ -f "$DEF" ] && [ -x "$DEF" ] && grep -q "^WAN_MODE='${WAN_PORT}'$" "$DEF"; then
+            echo "OK      默认 overlay 已注入且 WAN_MODE=${WAN_PORT}"
+          else
+            echo "::error::默认 overlay 缺失、无执行权限或 WAN_MODE 不是 ${WAN_PORT}"; fail=1
+          fi
+          exit ${fail}
+
+      - name: 写 Release 说明
+        env:
+          WAN_PORT: ${{ inputs.wan_port }}
+        run: |
+          if [ "$WAN_PORT" = "pon0" ]; then
+            PORTS_DESC="PON 光口 pon0=WAN，LAN1-4=LAN（192.168.2.1）"
+          else
+            PORTS_DESC="LAN1=WAN，LAN2-4=LAN（192.168.2.1）"
+          fi
+          {
+            echo "## PonWrt HG5585F-CU ${{ steps.src.outputs.tag }}"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "|---|---|"
+            echo "| 源码 | \`pbs05/ponwrt@${{ inputs.source_ref }}\` \`${{ steps.src.outputs.sha }}\` |"
+            echo "| 机型 | \`fiberhome_hg5585f-cu\` (airoha/an7581) |"
+            echo "| PassWall | ${{ inputs.passwall }}（仅 Sing-Box 内核 + SmartDNS） |"
+            echo "| OpenClash | ${{ inputs.openclash }}（内置 Clash.Meta 核心） |"
+            echo "| iStore | ${{ inputs.istore }} |"
+            echo "| AdGuardHome | ${{ inputs.adguardhome }} |"
+            echo "| ZeroTier | ${{ inputs.zerotier }} |"
+            echo "| UPnP/WOL/DDNS | ${{ inputs.upnp_wol_ddns }} |"
+            echo "| DiskMan | ${{ inputs.diskman }} |"
+            echo "| 诊断工具 | ${{ inputs.diag_tools }} |"
+            echo "| recovery(initramfs) | ${{ inputs.initramfs }} |"
+            echo "| 额外包 | \`${{ inputs.extra_packages }}\` |"
+            echo "| 默认有线口 | ${PORTS_DESC} |"
+            echo "| 默认账号 | root / root |"
+            echo ""
+            echo "产物：\`*-squashfs-sysupgrade.itb\`（正式固件）、recovery 内存版、\`sha256sums\`、\`*.manifest\`（实际文件名以编译产出为准）"
+            echo ""
+            echo "刷机提示：先 \`sha256sum\` 核对；首次刷 PonWrt 涉及原厂分区/U-Boot 流程，请按 PonWrt 与 HG5585F 刷机指南操作并提前备份原厂分区。"
+          } > build/notes.md
+          cat build/notes.md
+
+      - name: 上传 Actions 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ponwrt-hg5585f-cu-${{ inputs.wan_port }}-${{ steps.src.outputs.sha }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 15
+
+      - name: 发布 Release
+        if: inputs.publish_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.src.outputs.tag }}
+          name: "PonWrt hg5585f-cu ${{ steps.src.outputs.tag }}"
+          body_path: build/notes.md
+          files: release/*
