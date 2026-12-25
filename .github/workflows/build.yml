@@ -48,7 +48,7 @@ on:
         type: boolean
         default: false
       upnp_wol_ddns:
-        description: "集成 UPnP 端口映射 / 网络唤醒 / DDNS(Cloudflare)"
+        description: "集成 UPnP 端口映射 / 网络唤醒（DDNS 已默认取消）"
         type: boolean
         default: true
       diskman:
@@ -412,7 +412,7 @@ jobs:
             echo "| iStore | ${{ inputs.istore }} |"
             echo "| AdGuardHome | ${{ inputs.adguardhome }} |"
             echo "| ZeroTier | ${{ inputs.zerotier }} |"
-            echo "| UPnP/WOL/DDNS | ${{ inputs.upnp_wol_ddns }} |"
+            echo "| UPnP/WOL | ${{ inputs.upnp_wol_ddns }}（DDNS 已取消） |"
             echo "| DiskMan | ${{ inputs.diskman }} |"
             echo "| 诊断工具 | ${{ inputs.diag_tools }} |"
             echo "| recovery(initramfs) | ${{ inputs.initramfs }} |"
