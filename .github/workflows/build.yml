@@ -228,6 +228,16 @@ jobs:
         working-directory: ponwrt
         run: |
           ./scripts/feeds update -a
+          # packages 固定到 openwrt-25.12 后，sane-daemon / tvheadend 仍用不带数字的
+          # USERID 组名（scanner / dvb），而 PonWrt master 的硬件支持包已经给这两个组
+          # 固定了 GID（hardware-support: scanner=47 / dvb=49），元数据解析时会报
+          # "id of group ... collides"。按 packages master 的写法补上同一个 GID 即可。
+          sed -i 's/USERID:=saned:scanner$/USERID:=saned:scanner=47/' feeds/packages/utils/sane-backends/Makefile
+          sed -i 's/USERID:=tvheadend:dvb$/USERID:=tvheadend:dvb=49/' feeds/packages/multimedia/tvheadend/Makefile
+          grep -q 'USERID:=saned:scanner=47' feeds/packages/utils/sane-backends/Makefile \
+            || { echo "::error::sane-daemon 用户组 GID 补丁失败"; exit 1; }
+          grep -q 'USERID:=tvheadend:dvb=49' feeds/packages/multimedia/tvheadend/Makefile \
+            || { echo "::error::tvheadend 用户组 GID 补丁失败"; exit 1; }
           ./scripts/feeds install -a
           if [ "${{ inputs.istore }}" = "true" ]; then
             ./scripts/feeds install -d y -p istore luci-app-store luci-lib-taskd luci-lib-xterm taskd
