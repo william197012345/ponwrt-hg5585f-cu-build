@@ -205,13 +205,35 @@ jobs:
           chmod 0755 "$SRC_DIR/files/etc/uci-defaults/99-zz-ponwrt-defaults" \
                      "$SRC_DIR/files/usr/bin/hg5585f-status"
           for f in etc/uci-defaults/99-zz-ponwrt-defaults \
+                   etc/apk/repositories.d/distfeeds.list \
                    usr/bin/hg5585f-status \
                    www/luci-static/resources/view/status/include/15_hg5585f_status.js \
                    usr/share/rpcd/acl.d/luci-hg5585f-status.json; do
             [ -s "$SRC_DIR/files/$f" ] || { echo "::error::公共 overlay 缺少 $f"; exit 1; }
           done
+          grep -q '^https://mirrors.nju.edu.cn/immortalwrt/snapshots/' "$SRC_DIR/files/etc/apk/repositories.d/distfeeds.list" \
+            || { echo "::error::软件源未指向南大镜像（mirrors.nju.edu.cn）"; exit 1; }
           grep -q "^WAN_MODE='${WAN_PORT}'$" "$SRC_DIR/files/etc/uci-defaults/99-zz-ponwrt-defaults" \
             || { echo "::error::默认脚本里的 WAN_MODE 与所选端口 ${WAN_PORT} 不一致"; exit 1; }
+          # 上游 02_network 默认把 lan1~lan4 全写进 LAN、pon0 写进 WAN。
+          # lan1=WAN 模式直接改上游这一处，而不是在 board.d 里再调一次
+          # ucidef_set_interfaces_lan_wan（重复调用会在 ports 数组上追加，
+          # 导致 board.json 端口重复、LuCI 端口状态每个口显示两份）。
+          if [ "$WAN_PORT" = "lan1" ]; then
+            python3 - "$SRC_DIR/target/linux/airoha/an7581/base-files/etc/board.d/02_network" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p, encoding='utf-8').read()
+          old = '\t\t\t\t# The integrated switch provides all four panel ports.\n\t\t\t\tucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "pon0"'
+          new = '\t\t\t\t# Build variant: lan1 is WAN, lan2..lan4 are LAN.\n\t\t\t\tucidef_set_interfaces_lan_wan "lan2 lan3 lan4" "lan1"'
+          if s.count(old) != 1:
+              sys.exit('02_network: 找不到 hg5585f-cu 的 lan1=WAN 替换目标')
+          open(p, 'w', encoding='utf-8').write(s.replace(old, new, 1))
+          PY
+            grep -q 'ucidef_set_interfaces_lan_wan "lan2 lan3 lan4" "lan1"' \
+              "$SRC_DIR/target/linux/airoha/an7581/base-files/etc/board.d/02_network" \
+              || { echo "::error::02_network 端口角色补丁失败"; exit 1; }
+          fi
           echo "已注入默认 overlay（wan_port=${WAN_PORT}）："
           find "$SRC_DIR/files" -type f -printf '%M %s %p\n'
 
@@ -375,7 +397,8 @@ jobs:
           else
             echo "::error::默认 overlay 缺失、无执行权限或 WAN_MODE 不是 ${WAN_PORT}"; fail=1
           fi
-          for f in usr/bin/hg5585f-status \
+          for f in etc/apk/repositories.d/distfeeds.list \
+                   usr/bin/hg5585f-status \
                    www/luci-static/resources/view/status/include/15_hg5585f_status.js \
                    usr/share/rpcd/acl.d/luci-hg5585f-status.json; do
             if [ -s "ponwrt/files/$f" ]; then
@@ -384,6 +407,11 @@ jobs:
               echo "::error::公共 overlay 缺少 $f"; fail=1
             fi
           done
+          if grep -q '^https://mirrors.nju.edu.cn/immortalwrt/snapshots/' ponwrt/files/etc/apk/repositories.d/distfeeds.list; then
+            echo "OK      软件源已指向南大镜像"
+          else
+            echo "::error::软件源未指向南大镜像"; fail=1
+          fi
           if [ -x ponwrt/files/usr/bin/hg5585f-status ]; then
             echo "OK      硬件状态脚本可执行"
           else
