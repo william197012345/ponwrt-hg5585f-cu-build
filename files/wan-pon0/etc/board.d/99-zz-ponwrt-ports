@@ -1,0 +1,10 @@
+#!/bin/sh
+# 本仓库选择 pon0 作 WAN 时，保持 lan1~lan4 为 LAN、pon0 为 WAN 的角色定义。
+
+. /lib/functions/uci-defaults.sh
+
+board_config_update
+ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "pon0"
+board_config_flush
+
+exit 0
