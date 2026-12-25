@@ -93,4 +93,14 @@ uci -q delete network.wan6.ifname
 uci -q set network.wan6.proto='dhcpv6'
 
 uci -q commit network
+
+# LuCI 默认主题：Argon（luci-theme-argon 已打包，bootstrap 不再安装）
+if [ -f /etc/config/luci ]; then
+	uci -q get luci.main >/dev/null 2>&1 || uci -q set luci.main='core'
+	uci -q set luci.main.mediaurlbase='/luci-static/argon'
+	uci -q get luci.themes >/dev/null 2>&1 || uci -q set luci.themes='internal'
+	uci -q set luci.themes.Argon='/luci-static/argon'
+	uci -q commit luci
+fi
+
 exit 0
