@@ -45,6 +45,7 @@
 - **不 fork 上游源码。** 仓库里只有配置和工作流，编译时 `git clone --depth=1 -b master pbs05/ponwrt`。
 - **不允许「静默缺插件」。** `gen-config.sh` 写出期望清单，`defconfig` 后 `verify-config.sh` 逐项比对，少一项就中止。
 - **OpenClash 自带核心。** 勾选 OpenClash 时把官方预编译 aarch64 核心（静态链接）装到 `/etc/openclash/core/clash_meta`，开机即用，不依赖机器联网下载。
+- **packages 源锁定 `openwrt-25.12`。** 上游 `master` 已移除 `lang/rust`（PonWrt 的 `airoha-pon-daemons` 需要）；该分支里 `sane-daemon` / `tvheadend` 的 `scanner` / `dvb` 用户组缺少数字 GID，工作流会在 feeds update 后自动补齐为 `47` / `49`，与 PonWrt 的 `hardware-support` 一致。
 
 ## 二、怎么用
 
