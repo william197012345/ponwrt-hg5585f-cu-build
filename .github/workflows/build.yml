@@ -315,7 +315,7 @@ jobs:
               echo "OK      ${p}"
             else
               case "$p" in
-                luci-app-passwall|luci-app-openclash|openclash-core-meta|luci-app-store|luci-app-adguardhome|adguardhome|zerotier)
+                luci-app-passwall|luci-app-openclash|openclash-core-meta|luci-app-store|luci-app-adguardhome|adguardhome|zerotier|uhttpd|uhttpd-mod-ubus|luci-mod-admin-full|luci-theme-bootstrap)
                   echo "::error::${p} 不在固件 manifest 里"; fail=1 ;;
                 *)
                   echo "::warning::${p} 不在 manifest 里（可能被依赖合并或改名，不影响启动）" ;;
