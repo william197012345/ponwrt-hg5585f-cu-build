@@ -28,7 +28,7 @@
 │       ├── istore.config              # iStore 软件中心
 │       ├── adguardhome.config         # AdGuard Home
 │       ├── zerotier.config            # ZeroTier
-│       ├── upnp-wol-ddns.config       # UPnP / 网络唤醒 / DDNS(Cloudflare)
+│       ├── upnp-wol-ddns.config       # UPnP / 网络唤醒（DDNS 已默认取消）
 │       ├── diskman.config             # DiskMan 磁盘管理
 │       └── diag-tools.config          # ttyd 网页终端 + iperf3 / tcpdump / htop / nano
 ├── packages/
@@ -67,7 +67,7 @@
 | `istore` | `false` | iStore 软件中心 |
 | `adguardhome` | `false` | AdGuard Home |
 | `zerotier` | `false` | ZeroTier |
-| `upnp_wol_ddns` | `true` | UPnP / WOL / DDNS |
+| `upnp_wol_ddns` | `true` | UPnP / WOL（DDNS 已默认取消；需要可在 extra_packages 加回） |
 | `diskman` | `true` | DiskMan |
 | `diag_tools` | `true` | ttyd + 诊断命令 |
 | `initramfs` | `true` | 同时产出 recovery 内存版 |
