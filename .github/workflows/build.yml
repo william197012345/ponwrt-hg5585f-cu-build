@@ -161,6 +161,16 @@ jobs:
           echo "date=${DATE}" >> "$GITHUB_OUTPUT"
           echo "tag=hg5585f-cu-${DATE}-${SHA}-r${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
+      - name: 固定 packages feed 到 openwrt-25.12 分支
+        run: |
+          # immortalwrt/packages 的 master 已移除 lang/rust，而 PonWrt 的
+          # airoha-pon-daemons（Rust 编写）依赖它，继续跟 master 会在最后阶段
+          # 报 rust-package.mk 不存在。PonWrt 本体基于 25.12，锁定对应分支最稳。
+          sed -i 's#^src-git packages https://github.com/immortalwrt/packages.git$#src-git packages https://github.com/immortalwrt/packages.git;openwrt-25.12#' "$SRC_DIR/feeds.conf.default"
+          grep '^src-git packages' "$SRC_DIR/feeds.conf.default"
+          grep -q 'packages.git;openwrt-25.12' "$SRC_DIR/feeds.conf.default" \
+            || { echo "::error::packages feed 分支锁定失败"; exit 1; }
+
       - name: 恢复 ccache 与 dl 下载缓存
         id: cache
         uses: actions/cache/restore@v4
@@ -315,7 +325,7 @@ jobs:
               echo "OK      ${p}"
             else
               case "$p" in
-                luci-app-passwall|luci-app-openclash|openclash-core-meta|luci-app-store|luci-app-adguardhome|adguardhome|zerotier|uhttpd|uhttpd-mod-ubus|luci-mod-admin-full|luci-theme-bootstrap)
+                luci-app-passwall|luci-app-openclash|openclash-core-meta|luci-app-store|luci-app-adguardhome|adguardhome|zerotier|uhttpd|uhttpd-mod-ubus|luci-mod-admin-full|luci-theme-argon)
                   echo "::error::${p} 不在固件 manifest 里"; fail=1 ;;
                 *)
                   echo "::warning::${p} 不在 manifest 里（可能被依赖合并或改名，不影响启动）" ;;
