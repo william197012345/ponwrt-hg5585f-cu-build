@@ -1,0 +1,62 @@
+#!/bin/sh
+# HG5585F-CU (AN7581) hardware status for LuCI overview.
+# Prints key=value lines; parsed by /www/luci-static/resources/view/status/include/15_hg5585f_status.js
+
+# ---- CPU / die thermal zones ----
+for z in /sys/class/thermal/thermal_zone*; do
+	[ -r "$z/temp" ] || continue
+	v=$(cat "$z/temp" 2>/dev/null) || continue
+	[ -n "$v" ] || continue
+	c=$(awk -v v="$v" 'BEGIN { if (v < 200) printf "%.1f\n", v + 0; else printf "%.1f\n", v / 1000 }')
+	type=$(cat "$z/type" 2>/dev/null)
+	case "$type" in
+		cpu-thermal|cpu_thermal)
+			echo "cpu_temp=$c"
+			;;
+		cpu-die-thermal|cpu_die_thermal)
+			echo "cpu_die_temp=$c"
+			;;
+	esac
+done
+
+# ---- MT7916 WiFi hwmon temperature (if exposed by the driver) ----
+for h in /sys/class/ieee80211/phy*/hwmon/hwmon*/temp1_input /sys/class/ieee80211/phy*/hwmon*/temp1_input; do
+	[ -r "$h" ] || continue
+	v=$(cat "$h" 2>/dev/null) || continue
+	[ -n "$v" ] || continue
+	c=$(awk -v v="$v" 'BEGIN { if (v < 200) printf "%.1f\n", v + 0; else printf "%.1f\n", v / 1000 }')
+	echo "wifi_temp=$c"
+	break
+done
+
+# ---- Airoha NPU offload engine ----
+npu_state='未加载'
+npu_fw=''
+npu_cores=''
+for d in /sys/bus/platform/drivers/airoha-npu/*; do
+	[ -d "$d" ] || continue
+	if [ -r "$d/fw_version" ] || [ -r "$d/num_cores" ]; then
+		npu_state='运行中'
+		[ -r "$d/fw_version" ] && npu_fw=$(cat "$d/fw_version" 2>/dev/null)
+		[ -r "$d/num_cores" ] && npu_cores=$(cat "$d/num_cores" 2>/dev/null)
+		break
+	fi
+done
+if [ "$npu_state" = '未加载' ] && [ -d /sys/bus/platform/drivers/airoha-npu ]; then
+	npu_state='驱动已加载（设备未绑定）'
+fi
+
+npu_attached='未知'
+if [ -r /sys/kernel/debug/ppe/config ]; then
+	v=$(sed -n 's/^npu_attached:[[:space:]]*//p' /sys/kernel/debug/ppe/config 2>/dev/null | head -n 1)
+	case "$v" in
+		1) npu_attached='已挂载' ;;
+		0) npu_attached='未挂载' ;;
+	esac
+fi
+
+echo "npu_state=$npu_state"
+[ -n "$npu_fw" ] && echo "npu_fw=$npu_fw"
+[ -n "$npu_cores" ] && echo "npu_cores=$npu_cores"
+echo "npu_attached=$npu_attached"
+exit 0
