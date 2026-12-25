@@ -1,10 +1,4 @@
 #!/bin/sh
-# 本仓库选择 pon0 作 WAN 时，保持 lan1~lan4 为 LAN、pon0 为 WAN 的角色定义。
-
-. /lib/functions/uci-defaults.sh
-
-board_config_update
-ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "pon0"
-board_config_flush
-
+# 端口角色已改由构建期补丁上游 02_network 处理（见 .github/workflows/build.yml）。
+# 保留此文件为空操作，避免与上游 02_network 的端口列表重复。
 exit 0
