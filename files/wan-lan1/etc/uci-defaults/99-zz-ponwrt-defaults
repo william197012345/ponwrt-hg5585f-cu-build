@@ -93,6 +93,21 @@ uci -q set network.wan6.proto='dhcpv6'
 
 uci -q commit network
 
+# 默认时区：Asia/Shanghai（UTC+8）
+uci -q get system.@system[0] >/dev/null 2>&1 || uci -q set system.system='system'
+uci -q set system.@system[0].timezone='CST-8'
+uci -q set system.@system[0].zonename='Asia/Shanghai'
+uci -q commit system
+
+# 默认 WiFi 管制域：US（2.4G / 5G 都按 US 规则，5G 可开 160MHz）
+# 此脚本在 /etc/init.d/boot 调用 /sbin/wifi config 之后执行，wireless 配置已生成。
+if [ -f /etc/config/wireless ]; then
+	for s in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.]*\)=wifi-device$/\1/p'); do
+		uci -q set wireless.$s.country='US'
+	done
+	uci -q commit wireless
+fi
+
 # LuCI 默认主题：Argon（luci-theme-argon 已打包，bootstrap 不再安装）
 if [ -f /etc/config/luci ]; then
 	uci -q get luci.main >/dev/null 2>&1 || uci -q set luci.main='core'
