@@ -199,8 +199,17 @@ jobs:
           SRC="files/wan-${WAN_PORT}"
           [ -d "$SRC" ] || { echo "::error::找不到端口布局目录 $SRC"; exit 1; }
           mkdir -p "$SRC_DIR/files"
+          # 公共 overlay（硬件状态脚本 / LuCI 概览扩展 / ACL），先用 wan-* 差异化文件覆盖
+          [ -d files/common ] && cp -a files/common/. "$SRC_DIR/files/"
           cp -a "$SRC/." "$SRC_DIR/files/"
-          chmod +x "$SRC_DIR/files/etc/uci-defaults/99-zz-ponwrt-defaults"
+          chmod 0755 "$SRC_DIR/files/etc/uci-defaults/99-zz-ponwrt-defaults" \
+                     "$SRC_DIR/files/usr/bin/hg5585f-status"
+          for f in etc/uci-defaults/99-zz-ponwrt-defaults \
+                   usr/bin/hg5585f-status \
+                   www/luci-static/resources/view/status/include/15_hg5585f_status.js \
+                   usr/share/rpcd/acl.d/luci-hg5585f-status.json; do
+            [ -s "$SRC_DIR/files/$f" ] || { echo "::error::公共 overlay 缺少 $f"; exit 1; }
+          done
           grep -q "^WAN_MODE='${WAN_PORT}'$" "$SRC_DIR/files/etc/uci-defaults/99-zz-ponwrt-defaults" \
             || { echo "::error::默认脚本里的 WAN_MODE 与所选端口 ${WAN_PORT} 不一致"; exit 1; }
           echo "已注入默认 overlay（wan_port=${WAN_PORT}）："
@@ -335,7 +344,7 @@ jobs:
               echo "OK      ${p}"
             else
               case "$p" in
-                luci-app-passwall|luci-app-openclash|openclash-core-meta|luci-app-store|luci-app-adguardhome|adguardhome|zerotier|uhttpd|uhttpd-mod-ubus|luci-mod-admin-full|luci-theme-argon)
+                luci-app-passwall|luci-app-openclash|openclash-core-meta|luci-app-store|luci-app-adguardhome|adguardhome|zerotier|uhttpd|uhttpd-mod-ubus|luci-mod-admin-full|luci-theme-argon|luci-app-package-manager|luci-i18n-package-manager-zh-cn)
                   echo "::error::${p} 不在固件 manifest 里"; fail=1 ;;
                 *)
                   echo "::warning::${p} 不在 manifest 里（可能被依赖合并或改名，不影响启动）" ;;
@@ -365,6 +374,20 @@ jobs:
             echo "OK      默认 overlay 已注入且 WAN_MODE=${WAN_PORT}"
           else
             echo "::error::默认 overlay 缺失、无执行权限或 WAN_MODE 不是 ${WAN_PORT}"; fail=1
+          fi
+          for f in usr/bin/hg5585f-status \
+                   www/luci-static/resources/view/status/include/15_hg5585f_status.js \
+                   usr/share/rpcd/acl.d/luci-hg5585f-status.json; do
+            if [ -s "ponwrt/files/$f" ]; then
+              echo "OK      公共 overlay 已注入 $f"
+            else
+              echo "::error::公共 overlay 缺少 $f"; fail=1
+            fi
+          done
+          if [ -x ponwrt/files/usr/bin/hg5585f-status ]; then
+            echo "OK      硬件状态脚本可执行"
+          else
+            echo "::error::硬件状态脚本无执行权限"; fail=1
           fi
           exit ${fail}
 
