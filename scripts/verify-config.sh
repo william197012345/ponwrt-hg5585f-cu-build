@@ -57,7 +57,7 @@ done < "$SEED"
 echo ""
 echo "===== 校验结果：$ok 项通过，$fail 项失败 ====="
 grep -E '^CONFIG_TARGET_(DEVICE_)?airoha_an7581_DEVICE_[^=]+=y$' "$FINAL" || true
-grep -E '^CONFIG_PACKAGE_(luci-app-passwall|luci-app-openclash|luci-app-store|luci-app-adguardhome|adguardhome|zerotier|luci-app-upnp|luci-app-ddns|luci-app-diskman|luci-app-ttyd)[= ]' "$FINAL" || true
+grep -E '^CONFIG_PACKAGE_(luci-app-passwall|luci-app-openclash|luci-app-store|luci-app-adguardhome|adguardhome|zerotier|luci-app-upnp|luci-app-wol|luci-app-diskman|luci-app-ttyd)[= ]' "$FINAL" || true
 
 if [ "$fail" -gt 0 ]; then
   echo ""
