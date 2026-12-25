@@ -1,0 +1,13 @@
+{
+	"luci-hg5585f-status": {
+		"description": "HG5585F-CU hardware status (CPU temperature / NPU) on LuCI overview",
+		"read": {
+			"file": {
+				"/usr/bin/hg5585f-status": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			}
+		}
+	}
+}
