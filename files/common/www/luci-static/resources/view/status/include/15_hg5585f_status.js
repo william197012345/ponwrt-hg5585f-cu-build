@@ -40,7 +40,6 @@ return baseclass.extend({
 			fields.push('NPU 固件', info.npu_fw);
 		if (info.npu_cores)
 			fields.push('NPU 核心数', info.npu_cores);
-		fields.push('NPU 挂载', info.npu_attached || '未知');
 
 		var table = E('table', { 'class': 'table' });
 
