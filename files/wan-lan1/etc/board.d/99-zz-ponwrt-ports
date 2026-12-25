@@ -1,13 +1,6 @@
 #!/bin/sh
-# 与 99-zz-ponwrt-defaults 的 UCI 网络配置保持一致：
-# 本仓库默认 lan1=WAN、lan2~lan4=LAN，未使用 PON 口。
-# board.json 的 network 角色同时决定 LuCI 概览「端口状态」的卡片，
-# 因此这里不把 pon0 写进 WAN，概览就不会再显示未使用的 pon0。
-
-. /lib/functions/uci-defaults.sh
-
-board_config_update
-ucidef_set_interfaces_lan_wan "lan2 lan3 lan4" "lan1"
-board_config_flush
-
+# 端口角色已改由构建期补丁上游 02_network 处理（见 .github/workflows/build.yml）。
+# board.d 脚本由 /bin/board_detect source 执行；重复调用 ucidef_set_interfaces_lan_wan
+# 会在已有 ports 数组上追加端口，导致 LuCI 端口状态每个口显示两份。
+# 保留此文件为空操作，避免与上游 02_network 冲突。
 exit 0
