@@ -71,7 +71,7 @@
 ## 三、校验与产物
 
 - 产物目录：`bin/targets/airoha/an7581/`，包括 `*-squashfs-sysupgrade.itb`（正式固件）、recovery 内存版、`sha256sums`、`*.manifest` 等（实际文件名以编译产出为准）。
-- manifest 强校验：`luci-app-passwall`、`sing-box` 必须在；`xray-core`、`xray-plugin` 不许出现；LuCI 网页栈 `uhttpd`、`uhttpd-mod-ubus`、`luci-mod-admin-full`、`luci-theme-bootstrap` 必须在；OpenClash 勾选时必须含 `openclash-core-meta`；默认脚本必须存在、可执行且 `WAN_MODE` 与所选 `wan_port` 一致。
+- manifest 强校验：`luci-app-passwall`、`sing-box` 必须在；`xray-core`、`xray-plugin` 不许出现；LuCI 网页栈 `uhttpd`、`uhttpd-mod-ubus`、`luci-mod-admin-full`、`luci-theme-argon`（Argon 主题）必须在；OpenClash 勾选时必须含 `openclash-core-meta`；默认脚本必须存在、可执行且 `WAN_MODE` 与所选 `wan_port` 一致。
 - 缓存：ccache + `dl/` 编译失败也会保存，第二次编译明显更快。
 
 ## 四、刷机提醒
