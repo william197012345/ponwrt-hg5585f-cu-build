@@ -3,14 +3,14 @@
 在 GitHub Actions 里按需编译 **pbs05/ponwrt（ImmortalWrt 系）** 固件，机型固定为
 `fiberhome_hg5585f-cu`（原装联通版 HG5585F），插件在跑之前自己勾。
 
-> **固件默认值**：首启 LAN 地址 `192.168.2.1/24`，LuCI / SSH 用户名 `root`，密码 `root`；时区 `Asia/Shanghai`（UTC+8）；2.4G / 5G WiFi 管制域默认 `US`（5G 可开 160MHz）。
+> **固件默认值**：首启 LAN 地址 `192.168.2.1/24`，LuCI / SSH 用户名 `root`，密码 `root`；时区 `Asia/Shanghai`（UTC+8）；2.4G / 5G WiFi 管制域默认 `US`（5G 可开 160MHz）；软件源默认使用南京大学镜像 `mirrors.nju.edu.cn/immortalwrt/snapshots`（6 个 `packages.adb` 源）。
 > 有线口角色由运行时的 `wan_port` 选项决定：
 > - `lan1`（默认，同旧仓库）：`LAN1 = WAN`（DHCP），`LAN2 / LAN3 / LAN4 = LAN`；
 > - `pon0`：内置 PON 光口作 WAN（默认 DHCP，可在 LuCI 改成 PPPoE），`LAN1 ~ LAN4` 全部归 LAN。
 >
 > 由 `files/wan-lan1` 或 `files/wan-pon0` 里的 `99-zz-ponwrt-defaults` 在首次启动时写入，后续可自行在 LuCI 修改。
 >
-> **LuCI 增强**：左侧「系统 → 软件」已打包（`luci-app-package-manager`，自动适配 apk/opkg）；首页概览新增「硬件状态」区块，显示 CPU / CPU Die / WiFi 温度与 NPU 运行状态、固件版本、核心数、挂载情况。
+> **LuCI 增强**：左侧「系统 → 软件」已打包（`luci-app-package-manager`，自动适配 apk/opkg）；首页概览新增「硬件状态」区块，显示 CPU / CPU Die / WiFi 温度与 NPU 运行状态、固件版本、核心数。
 
 ---
 
@@ -36,6 +36,7 @@
 │       └── Makefile                   # 预编译 Clash.Meta(mihomo) aarch64 核心小包定义
 ├── files/
 │   ├── common/
+│   │   ├── etc/apk/repositories.d/distfeeds.list          # 软件源：南大镜像（6 个 packages.adb 源）
 │   │   ├── usr/bin/hg5585f-status                         # CPU/WiFi 温度与 NPU 状态采集脚本
 │   │   ├── www/luci-static/resources/view/status/include/15_hg5585f_status.js  # 概览「硬件状态」
 │   │   └── usr/share/rpcd/acl.d/luci-hg5585f-status.json  # 概览状态脚本 ACL
@@ -52,6 +53,7 @@
 - **不允许「静默缺插件」。** `gen-config.sh` 写出期望清单，`defconfig` 后 `verify-config.sh` 逐项比对，少一项就中止。
 - **OpenClash 自带核心。** 勾选 OpenClash 时把官方预编译 aarch64 核心（静态链接）装到 `/etc/openclash/core/clash_meta`，开机即用，不依赖机器联网下载。
 - **packages 源锁定 `openwrt-25.12`。** 上游 `master` 已移除 `lang/rust`（PonWrt 的 `airoha-pon-daemons` 需要）；该分支里 `sane-daemon` / `tvheadend` 的 `scanner` / `dvb` 用户组缺少数字 GID，工作流会在 feeds update 后自动补齐为 `47` / `49`，与 PonWrt 的 `hardware-support` 一致。
+- **端口角色直接改上游 `02_network`。** `wan_port=lan1` 时在构建期把 `target/linux/airoha/an7581/base-files/etc/board.d/02_network` 中 HG5585F-CU 的 LAN/WAN 角色改成 `lan2 lan3 lan4` / `lan1`，避免在 board.d 里重复调用 `ucidef_set_interfaces_lan_wan` 造成 `board.json` 端口数组重复（LuCI 端口状态每个口显示两份）。
 
 ## 二、怎么用
 
