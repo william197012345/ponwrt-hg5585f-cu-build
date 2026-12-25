@@ -46,17 +46,7 @@ if [ "$npu_state" = '未加载' ] && [ -d /sys/bus/platform/drivers/airoha-npu ]
 	npu_state='驱动已加载（设备未绑定）'
 fi
 
-npu_attached='未知'
-if [ -r /sys/kernel/debug/ppe/config ]; then
-	v=$(sed -n 's/^npu_attached:[[:space:]]*//p' /sys/kernel/debug/ppe/config 2>/dev/null | head -n 1)
-	case "$v" in
-		1) npu_attached='已挂载' ;;
-		0) npu_attached='未挂载' ;;
-	esac
-fi
-
 echo "npu_state=$npu_state"
 [ -n "$npu_fw" ] && echo "npu_fw=$npu_fw"
 [ -n "$npu_cores" ] && echo "npu_cores=$npu_cores"
-echo "npu_attached=$npu_attached"
 exit 0
